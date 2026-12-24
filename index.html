@@ -1,0 +1,21 @@
+function loadSymbol(market, sym) {
+  const clean = sym.trim().toUpperCase();
+  const tvBox = document.getElementById("tvContainer");
+  const fallbackBox = document.getElementById("setFallback");
+
+  if (market === "SET") {
+    tvBox.classList.add("hidden");
+    fallbackBox.classList.remove("hidden");
+    fallbackBox.innerHTML = `
+      <p>หุ้นไทย (SET:${clean}) ไม่รองรับการแสดงกราฟในวิดเจ็ตฝังของ TradingView</p>
+      <a href="https://www.tradingview.com/symbols/SET-${clean}/" target="_blank" rel="noopener">
+        เปิดกราฟ SET:${clean} บน TradingView
+      </a>
+    `;
+    return;
+  }
+
+  fallbackBox.classList.add("hidden");
+  tvBox.classList.remove("hidden");
+  renderTradingView(`${market}:${clean}`);
+}
