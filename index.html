@@ -1,21 +1,169 @@
-function loadSymbol(market, sym) {
-  const clean = sym.trim().toUpperCase();
-  const tvBox = document.getElementById("tvContainer");
-  const fallbackBox = document.getElementById("setFallback");
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>StockView · กราฟขั้นสูง (US + หุ้นไทย)</title>
+  <style>
+    :root { --bg:#0b1220; --card:#121c30; --muted:#9fb0c9; --text:#eef4ff; --accent:#1f8f63; --border:#233452; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); }
+    .wrap { max-width:1080px; margin:0 auto; padding:16px; display:grid; gap:14px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:14px; }
+    h1 { margin:0 0 4px; font-size:20px; }
+    .sub { color:var(--muted); font-size:13px; }
+    .row { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+    input,select,button { background:#0d1627; color:var(--text); border:1px solid var(--border); border-radius:10px; padding:9px 12px; font-size:14px; }
+    button { cursor:pointer; }
+    button.primary { background:var(--accent); border-color:var(--accent); font-weight:600; }
+    .chips { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+    .chip { padding:6px 10px; border-radius:999px; font-size:13px; }
+    .chip.active { outline:2px solid #59d6a3; }
+    #tvContainer { height:460px; border-radius:12px; overflow:hidden; }
+    .fallback { padding:24px; text-align:center; border:1px dashed var(--border); border-radius:12px; }
+    .hidden { display:none; }
+    a.btn { display:inline-block; margin-top:10px; background:#2563eb; color:#fff; text-decoration:none; padding:10px 14px; border-radius:10px; font-weight:600; }
+    table { width:100%; border-collapse:collapse; margin-top:10px; font-size:13px; }
+    th,td { border-bottom:1px solid var(--border); padding:8px 6px; text-align:left; }
+    .pos { color:#4ade80; } .neg { color:#f87171; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>◆ StockView</h1>
+      <div class="sub">กราฟขั้นสูง · วิเคราะห์ทางเทคนิค · ตลาดสหรัฐฯ และหุ้นไทย (SET เปิดลิงก์กราฟภายนอกอัตโนมัติ)</div>
+      <div class="row">
+        <select id="market">
+          <option value="NASDAQ">NASDAQ</option>
+          <option value="NYSE">NYSE</option>
+          <option value="SET">SET (หุ้นไทย)</option>
+        </select>
+        <input id="symbol" value="NVDA" placeholder="เช่น NVDA, PTT, HMPRO" style="width:150px" />
+        <select id="interval">
+          <option value="60">1H</option>
+          <option value="D" selected>1D</option>
+          <option value="W">1W</option>
+        </select>
+        <button class="primary" id="loadBtn">โหลดกราฟ</button>
+      </div>
+      <div class="chips" id="watchlist"></div>
+    </div>
 
-  if (market === "SET") {
-    tvBox.classList.add("hidden");
-    fallbackBox.classList.remove("hidden");
-    fallbackBox.innerHTML = `
-      <p>หุ้นไทย (SET:${clean}) ไม่รองรับการแสดงกราฟในวิดเจ็ตฝังของ TradingView</p>
-      <a href="https://www.tradingview.com/symbols/SET-${clean}/" target="_blank" rel="noopener">
-        เปิดกราฟ SET:${clean} บน TradingView
-      </a>
-    `;
-    return;
-  }
+    <div class="card">
+      <div id="tvContainer"></div>
+      <div id="setFallback" class="fallback hidden"></div>
+    </div>
 
-  fallbackBox.classList.add("hidden");
-  tvBox.classList.remove("hidden");
-  renderTradingView(`${market}:${clean}`);
-}
+    <div class="card">
+      <h2 style="margin:0;font-size:16px">พอร์ตของฉัน (บันทึกในเครื่อง)</h2>
+      <div class="row">
+        <input id="pSym" placeholder="หุ้น เช่น PTT" style="width:110px" />
+        <input id="pQty" type="number" step="any" placeholder="จำนวน" style="width:100px" />
+        <input id="pCost" type="number" step="any" placeholder="ต้นทุน" style="width:105px" />
+        <input id="pPrice" type="number" step="any" placeholder="ราคาล่าสุด" style="width:115px" />
+        <button class="primary" id="addPos">เพิ่ม/อัปเดต</button>
+      </div>
+      <table>
+        <thead><tr><th>หุ้น</th><th>จำนวน</th><th>ต้นทุน</th><th>ล่าสุด</th><th>กำไร/ขาดทุน</th><th></th></tr></thead>
+        <tbody id="portBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script src="https://s3.tradingview.com/tv.js"></script>
+  <script>
+    const WATCH = [
+      { market:"NASDAQ", sym:"NVDA" },
+      { market:"NASDAQ", sym:"AAPL" },
+      { market:"NYSE", sym:"JPM" },
+      { market:"NYSE", sym:"PEP" },
+      { market:"SET", sym:"PTT" },
+      { market:"SET", sym:"HMPRO" }
+    ];
+    const watchEl = document.getElementById("watchlist");
+    const marketEl = document.getElementById("market");
+    const symbolEl = document.getElementById("symbol");
+    const intervalEl = document.getElementById("interval");
+    const tvBox = document.getElementById("tvContainer");
+    const fallbackBox = document.getElementById("setFallback");
+
+    function renderWatch(activeMarket, activeSym) {
+      watchEl.innerHTML = "";
+      WATCH.forEach(item => {
+        const b = document.createElement("button");
+        b.className = "chip" + (item.market === activeMarket && item.sym === activeSym ? " active" : "");
+        b.textContent = `${item.market === "SET" ? "TH:" : ""}${item.sym}`;
+        b.onclick = () => { marketEl.value = item.market; symbolEl.value = item.sym; loadChart(); };
+        watchEl.appendChild(b);
+      });
+    }
+
+    function loadChart() {
+      const market = marketEl.value;
+      const clean = symbolEl.value.trim().toUpperCase() || "NVDA";
+      symbolEl.value = clean;
+      renderWatch(market, clean);
+
+      if (market === "SET") {
+        tvBox.classList.add("hidden");
+        fallbackBox.classList.remove("hidden");
+        fallbackBox.innerHTML = `
+          <div style="font-size:16px;font-weight:600">หุ้นไทย (SET:${clean}) ไม่รองรับการฝังกราฟในวิดเจ็ต TradingView</div>
+          <div class="sub" style="margin-top:6px">เปิดดูกราฟเต็มในแท็บใหม่ แล้วกลับมาจดแนวรับ-แนวต้าน/พอร์ตด้านล่างได้ครับ</div>
+          <a class="btn" href="https://www.tradingview.com/symbols/SET-${clean}/" target="_blank" rel="noopener">เปิดกราฟ SET:${clean} บน TradingView</a>
+        `;
+        return;
+      }
+
+      fallbackBox.classList.add("hidden");
+      tvBox.classList.remove("hidden");
+      tvBox.innerHTML = "";
+      new TradingView.widget({
+        autosize: true,
+        symbol: `${market}:${clean}`,
+        interval: intervalEl.value,
+        timezone: "Asia/Bangkok",
+        theme: "dark",
+        style: "1",
+        locale: "th_TH",
+        container_id: "tvContainer"
+      });
+    }
+
+    const KEY = "stockview_port_v1";
+    function getPort() { return JSON.parse(localStorage.getItem(KEY) || "[]"); }
+    function savePort(rows) { localStorage.setItem(KEY, JSON.stringify(rows)); renderPort(); }
+    function renderPort() {
+      const rows = getPort();
+      const body = document.getElementById("portBody");
+      body.innerHTML = rows.map((r, i) => {
+        const pnl = (r.price - r.cost) * r.qty;
+        const pct = r.cost ? ((r.price - r.cost) / r.cost) * 100 : 0;
+        const cls = pnl >= 0 ? "pos" : "neg";
+        return `<tr>
+          <td><b>${r.sym}</b></td><td>${r.qty}</td><td>${r.cost}</td><td>${r.price}</td>
+          <td class="${cls}">${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)} (${pct.toFixed(1)}%)</td>
+          <td><button onclick="delPos(${i})">ลบ</button></td>
+        </tr>`;
+      }).join("") || `<tr><td colspan="6" class="sub">ยังไม่มีรายการในพอร์ต</td></tr>`;
+    }
+    window.delPos = (i) => { const rows = getPort(); rows.splice(i, 1); savePort(rows); };
+
+    document.getElementById("addPos").onclick = () => {
+      const sym = document.getElementById("pSym").value.trim().toUpperCase();
+      const qty = parseFloat(document.getElementById("pQty").value);
+      const cost = parseFloat(document.getElementById("pCost").value);
+      const price = parseFloat(document.getElementById("pPrice").value);
+      if (!sym || isNaN(qty) || isNaN(cost) || isNaN(price)) return;
+      const rows = getPort().filter(r => r.sym !== sym);
+      rows.push({ sym, qty, cost, price });
+      savePort(rows);
+    };
+
+    document.getElementById("loadBtn").onclick = loadChart;
+    loadChart();
+    renderPort();
+  </script>
+</body>
+</html>
